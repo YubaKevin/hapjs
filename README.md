@@ -2,7 +2,97 @@
 
 > **本仓库基于 [hapjs-platform/hapjs](https://github.com/hapjs-platform/hapjs) `1.30.0.1` 进行修改，打通了 Stetho 调试通道并修复了 JS 执行端点，使外部工具可以通过 HTTP/WebSocket 实时获取快应用的 VDom 树、页面路由和执行任意 JS，为自动化遍历提供精确的页面结构数据。**
 
-详细修改内容见 [MODIFICATIONS.md](./MODIFICATIONS.md)。
+## 修改总览
+
+共修改 **7 个文件**，解决 **6 个问题**。其中编译环境适配 4 处，签名统一 1 处，核心调试能力打通 2 处。
+
+| # | 问题 | 影响 | 修改文件 |
+|---|------|------|---------|
+| 1 | Maven 依赖仓库失效 | 编译失败 | `mockup/.../build.gradle`、`debug/shell/.../build.gradle` |
+| 2 | NDK 版本不兼容 | 编译失败 | `inspector/build.gradle`、`widgets/build.gradle` |
+| 3 | 版本号过低 | RPK 拒绝运行 | 编译参数（无需改代码） |
+| 4 | 调试器与运行时签名不一致 | IPC 通信失败 | `debug/shell/.../app/build.gradle` |
+| 5 | Stetho 调试通道未开放 | 无法外部访问调试信息 | `V8Inspector.java` |
+| 6 | `/runtime` JS 执行端点不可用 | 无法执行 JS | `CDPHttpSocketLikeHandler.java` |
+
+## 修改文件清单
+
+| # | 文件路径 | 修改类型 | 对应问题 |
+|---|---------|---------|---------|
+| 1 | `mockup/platform/android/build.gradle` | 添加 Maven 仓库 | #1 |
+| 2 | `debug/shell/android/build.gradle` | 添加 Maven 仓库 | #1 |
+| 3 | `debug/engine/android/inspector/build.gradle` | 禁用 ndkBuild | #2 |
+| 4 | `core/runtime/android/widgets/build.gradle` | 禁用 cmake + 添加 jniLibs | #2 |
+| 5 | `debug/shell/android/app/build.gradle` | 统一 debug 签名配置 | #4 |
+| 6 | `debug/engine/.../V8Inspector.java` | `mUseLocalSocket = true` | #5 |
+| 7 | `debug/engine/.../CDPHttpSocketLikeHandler.java` | 重写 `/runtime` 端点 | #6 |
+
+### 新增文件
+
+| 路径 | 说明 |
+|------|------|
+| `debug/engine/android/inspector/src/main/libs/{abi}/libinspector.so` | 从 Release APK 提取 |
+| `core/runtime/android/widgets/src/main/jniLibs/{abi}/libcanvas.so` | 从 Release APK 提取 |
+| `debug/shell/android/app/debug.keystore` | 从 mockup 复制，统一签名 |
+
+## 编译与安装
+
+### 环境要求
+
+| 依赖 | 版本 |
+|------|------|
+| JDK | 8（AGP 3.4 要求 `tools.jar`，JDK 9+ 已移除） |
+| Android SDK | compileSdk 29、buildTools 29.0.2 |
+| Node.js | 任意版本（框架 JS 编译需要） |
+
+### 编译命令
+
+```bash
+export JAVA_HOME=$(/usr/libexec/java_home -v 1.8)
+export ANDROID_HOME=~/Library/Android/sdk
+
+# 编译运行时
+cd hapjs/mockup/platform/android
+./gradlew assemblePhoneDebug -DappVersionTag=1.30.0.1 -DappVersionBranch=master
+# 产物: app/build/outputs/apk/phone/debug/app-phone-debug.apk
+
+# 编译调试器
+cd hapjs/debug/shell/android
+./gradlew assembleDebug -DappVersionTag=1.30.0.1 -DappVersionBranch=master
+# 产物: app/build/outputs/apk/debug/app-debug.apk
+```
+
+### 安装命令
+
+```bash
+adb install -r -d app-phone-debug.apk   # 运行时
+adb install -r app-debug.apk             # 调试器
+```
+
+### 调试连接
+
+```bash
+# 1. 在调试器中"开始调试"启动快应用
+
+# 2. 查找 Stetho socket
+adb shell "cat /proc/net/unix" | grep hybrid
+# @hybrid_org.hapjs.mockup:LauncherX_devtools_remote
+
+# 3. 端口转发
+adb forward tcp:9223 localabstract:hybrid_org.hapjs.mockup:LauncherX_devtools_remote
+
+# 4. 使用
+curl http://127.0.0.1:9223/pages            # 页面路由
+curl http://127.0.0.1:9223/screen            # 屏幕尺寸
+curl "http://127.0.0.1:9223/runtime?code=1+1"  # JS 执行
+
+# WebSocket CDP（DOM 树等）
+wscat -c ws://127.0.0.1:9223/inspector --no-check
+> {"id":1,"method":"DOM.enable"}
+> {"id":2,"method":"DOM.getDocument","params":{"depth":5}}
+```
+
+详细的问题分析与解决方案见 [MODIFICATIONS.md](./MODIFICATIONS.md)。
 
 ---
 
