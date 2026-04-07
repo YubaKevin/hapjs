@@ -13,6 +13,12 @@ android {
     }
 
     signingConfigs {
+        core {
+            storeFile file("debug.keystore")
+            storePassword "android"
+            keyAlias "androiddebugkey"
+            keyPassword "android"
+        }
         release {
             storeFile file("../debug-key.keystore")
             storePassword "android"
@@ -22,6 +28,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            signingConfig signingConfigs.core
+        }
         release {
             signingConfig signingConfigs.release
         }

@@ -31,8 +31,11 @@ allprojects {
         } else {
             maven { url project.properties['privateRepo'] }
         }
-        jcenter()
         google()
+        mavenCentral()
+        maven { url 'https://maven.aliyun.com/repository/jcenter' }
+        maven { url 'https://maven.aliyun.com/repository/public' }
+        jcenter()
         flatDir {
             dirs 'libs'
         }

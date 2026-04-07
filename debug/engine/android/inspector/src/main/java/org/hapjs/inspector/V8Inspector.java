@@ -84,7 +84,7 @@ public class V8Inspector implements InspectorProvider {
     private MessageHandler mHandler;
     private H mSendHandler;
     private HandlerThread mSendThread;
-    private boolean mUseLocalSocket = false;
+    private boolean mUseLocalSocket = true;
     private String mRemoteAddr = "0";
     private int mLastSessionId = 0;
     private ConsoleMessageCache mCachedMessages = new ConsoleMessageCache();

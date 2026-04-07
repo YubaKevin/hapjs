@@ -18,14 +18,12 @@ android {
         exclude 'lib/x86_64/libc++_shared.so'
     }
 
-    externalNativeBuild {
-        ndkBuild {
-            /* to build ndk, we need add the local.properties in platform/loader and add:
-             * ndk.dir=<you ndk dir>
-             */
-            path 'src/main/jni/Android.mk'
-        }
-    }
+    // externalNativeBuild disabled - using prebuilt .so from release APK
+    // externalNativeBuild {
+    //     ndkBuild {
+    //         path 'src/main/jni/Android.mk'
+    //     }
+    // }
 }
 
 dependencies {

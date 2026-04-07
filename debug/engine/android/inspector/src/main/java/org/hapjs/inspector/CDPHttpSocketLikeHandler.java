@@ -110,38 +110,37 @@ public class CDPHttpSocketLikeHandler implements SocketLikeHandler {
                     RootView rootView = V8Inspector.getInstance().getRootView();
                     if (rootView != null) {
                         final JsThread mJsThread = rootView.getJsThread();
-                        // Stetho doesn't has request body, so here we are
                         Runnable r =
                                 new Runnable() {
                                     @Override
                                     public void run() {
-                                        V8 v8 = mJsThread.getJsContext().getV8();
-                                        String message = request.getFirstHeaderValue("message");
-                                        Log.d(TAG, "message = " + message);
-                                        V8Object object = v8.executeObjectScript("v = " + message);
-                                        if (object == null) {
-                                            throw new IllegalStateException(
-                                                    "related value not exists.");
+                                        try {
+                                            V8 v8 = mJsThread.getJsContext().getV8();
+                                            // Support both query param "code" and header "message"
+                                            String code = request.uri.getQueryParameter("code");
+                                            if (code == null || code.isEmpty()) {
+                                                code = request.getFirstHeaderValue("message");
+                                            }
+                                            Log.d(TAG, "runtime code = " + code);
+                                            if (code == null || code.isEmpty()) {
+                                                setSuccessfulResponse(
+                                                        response,
+                                                        LightHttpBody.create("{\"error\":\"no code param\"}", "application/json"));
+                                                return;
+                                            }
+                                            // Execute and stringify result
+                                            String jsCode = "(function(){try{var __r__=(" + code + ");return JSON.stringify(__r__)}catch(e){return JSON.stringify({error:e.message})}})()";
+                                            String result = v8.executeStringScript(jsCode);
+                                            Log.d(TAG, "runtime result = " + result);
+                                            setSuccessfulResponse(
+                                                    response,
+                                                    LightHttpBody.create(result, "application/json"));
+                                        } catch (Exception e) {
+                                            Log.e(TAG, "runtime error", e);
+                                            setSuccessfulResponse(
+                                                    response,
+                                                    LightHttpBody.create("{\"error\":\"" + e.getMessage() + "\"}", "application/json"));
                                         }
-
-                                        V8Object json = v8.getObject("JSON");
-                                        // INSPECTOR MOD
-                                        if (json == null) {
-                                            throw new IllegalStateException(
-                                                    "V8Object which key is JSON not exists");
-                                        }
-                                        // END
-                                        V8Array parameters = new V8Array(v8).push(object);
-                                        String result =
-                                                json.executeStringFunction("stringify", parameters);
-                                        Log.d(TAG, "result = " + result);
-
-                                        setSuccessfulResponse(
-                                                response,
-                                                LightHttpBody.create(result, "application/json"));
-                                        parameters.release();
-                                        object.release();
-                                        json.release();
                                     }
                                 };
                         HandlerUtil.postAndWait(mJsThread.getHandler(), r);

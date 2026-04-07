@@ -37,6 +37,9 @@ allprojects {
             maven { url project.properties['privateRepo'] }
         }
         google()
+        mavenCentral()
+        maven { url 'https://maven.aliyun.com/repository/jcenter' }
+        maven { url 'https://maven.aliyun.com/repository/public' }
         jcenter()
     }
 }
