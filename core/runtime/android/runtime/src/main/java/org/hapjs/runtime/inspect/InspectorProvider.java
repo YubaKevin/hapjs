@@ -47,4 +47,6 @@ public interface InspectorProvider extends PageManager.PageChangedListener {
     boolean isInspectorReady();
 
     void setRootView(View view);
+
+    View getRootView();
 }

@@ -55,6 +55,12 @@
                     android:pathPattern="/debug/.*"
                     android:scheme="debugger" />
             </intent-filter>
+            <!-- 接收沙盒 App 发来的 RPK 文件，自动安装 -->
+            <intent-filter>
+                <action android:name="org.hapjs.debugger.ACTION_INSTALL_RPK" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
         </activity>
 
         <activity

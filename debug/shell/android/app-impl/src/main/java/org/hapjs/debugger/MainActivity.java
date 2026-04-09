@@ -10,9 +10,11 @@ import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.TextUtils;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.View;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.fragment.app.FragmentActivity;
 import androidx.viewpager2.widget.ViewPager2;
@@ -23,10 +25,13 @@ import org.hapjs.debugger.app.impl.R;
 import org.hapjs.debugger.debug.AppDebugManager;
 import org.hapjs.debugger.debug.CardDebugManager;
 import org.hapjs.debugger.fragment.DebugFragmentManager;
+import org.hapjs.debugger.utils.PreferenceUtils;
 
 public class MainActivity extends FragmentActivity implements View.OnClickListener {
     private static final String TAG = "MainActivity";
     private static final String KEY_RPK_ADDRESS = "rpk_address";
+    private static final String ACTION_INSTALL_RPK = "org.hapjs.debugger.ACTION_INSTALL_RPK";
+    private static final String ENGINE_PACKAGE = "org.hapjs.mockup";
     private DebugFragmentManager mDebugFragmentManager;
 
     @Override
@@ -38,6 +43,9 @@ public class MainActivity extends FragmentActivity implements View.OnClickListen
         }
         setContentView(R.layout.activity_main);
         initViews();
+
+        // 处理沙盒 App 发来的 RPK 自动安装请求
+        handleAutoInstallRpk(getIntent());
     }
 
     private void initViews() {
@@ -75,6 +83,35 @@ public class MainActivity extends FragmentActivity implements View.OnClickListen
             if (modeChanged) {
                 updateTitleStyle(mDebugFragmentManager.getMode() == 0);
             }
+        }
+        handleAutoInstallRpk(intent);
+    }
+
+    /**
+     * 处理沙盒 App 发来的 RPK 自动安装请求
+     * Action: org.hapjs.debugger.ACTION_INSTALL_RPK
+     * Data: RPK 文件的 content:// URI
+     */
+    private void handleAutoInstallRpk(Intent intent) {
+        if (intent == null) return;
+        String action = intent.getAction();
+        Uri rpkUri = intent.getData();
+
+        if (ACTION_INSTALL_RPK.equals(action) && rpkUri != null) {
+            Log.i(TAG, "收到自动安装 RPK 请求: " + rpkUri);
+            // 自动设置平台为修改版引擎
+            PreferenceUtils.setPlatformPackage(this, ENGINE_PACKAGE);
+            Log.i(TAG, "平台已设置为: " + ENGINE_PACKAGE);
+
+            // 延迟一点确保 Fragment 已初始化
+            getWindow().getDecorView().postDelayed(() -> {
+                Toast.makeText(this, "正在自动安装 RPK...", Toast.LENGTH_SHORT).show();
+                AppDebugManager.getInstance(this).installLocally(rpkUri);
+            }, 500);
+
+            // 清除 Intent data，防止重复处理
+            intent.setData(null);
+            intent.setAction(null);
         }
     }
 

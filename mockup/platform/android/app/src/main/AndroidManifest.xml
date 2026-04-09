@@ -13,6 +13,35 @@
     <application
         android:name=".Application"
         android:supportsRtl="false"
-        tools:replace="android:supportsRtl"></application>
+        tools:replace="android:supportsRtl">
+
+        <!-- 每个 Launcher 进程一个 ContentProvider，沙盒 App 逐个尝试 -->
+        <provider
+            android:name="org.hapjs.runtime.inspect.ElementInspectorProvider"
+            android:authorities="org.hapjs.element.inspector.0"
+            android:process=":Launcher0"
+            android:exported="true" />
+        <provider
+            android:name="org.hapjs.runtime.inspect.ElementInspectorProvider1"
+            android:authorities="org.hapjs.element.inspector.1"
+            android:process=":Launcher1"
+            android:exported="true" />
+        <provider
+            android:name="org.hapjs.runtime.inspect.ElementInspectorProvider2"
+            android:authorities="org.hapjs.element.inspector.2"
+            android:process=":Launcher2"
+            android:exported="true" />
+        <provider
+            android:name="org.hapjs.runtime.inspect.ElementInspectorProvider3"
+            android:authorities="org.hapjs.element.inspector.3"
+            android:process=":Launcher3"
+            android:exported="true" />
+        <provider
+            android:name="org.hapjs.runtime.inspect.ElementInspectorProvider4"
+            android:authorities="org.hapjs.element.inspector.4"
+            android:process=":Launcher4"
+            android:exported="true" />
+
+    </application>
 
 </manifest>

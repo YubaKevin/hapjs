@@ -103,6 +103,9 @@ public class InspectorManager {
     }
 
     private static class InspectorProviderStub implements InspectorProvider {
+        // 即使非调试模式，也保存 RootView 引用，供 ElementInspectorProvider 使用
+        private WeakReference<View> mRootView;
+
         @Override
         public void onPagePreChange(int oldIndex, int newIndex, Page oldPage, Page newPage) {
         }
@@ -167,6 +170,12 @@ public class InspectorManager {
 
         @Override
         public void setRootView(View view) {
+            mRootView = new WeakReference<>(view);
+        }
+
+        @Override
+        public View getRootView() {
+            return mRootView == null ? null : mRootView.get();
         }
     }
 }

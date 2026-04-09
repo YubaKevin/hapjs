@@ -7,11 +7,19 @@ package org.hapjs.inspector;
 
 import static com.facebook.stetho.inspector.ChromeDiscoveryHandler.setSuccessfulResponse;
 
+import android.content.res.Resources;
 import android.graphics.Rect;
 import android.util.Log;
+import android.view.View;
 import com.eclipsesource.v8.V8;
 import com.eclipsesource.v8.V8Array;
 import com.eclipsesource.v8.V8Object;
+import java.util.List;
+import java.util.Set;
+import org.hapjs.component.Component;
+import org.hapjs.render.vdom.VDocument;
+import org.hapjs.render.vdom.VElement;
+import org.hapjs.render.vdom.VGroup;
 import com.facebook.stetho.common.android.HandlerUtil;
 import com.facebook.stetho.server.SocketLike;
 import com.facebook.stetho.server.SocketLikeHandler;
@@ -41,6 +49,7 @@ public class CDPHttpSocketLikeHandler implements SocketLikeHandler {
     public static final String PATH_PAGES = "/pages";
     public static final String PATH_RUNTIME = "/runtime";
     public static final String PATH_SCREEN = "/screen";
+    public static final String PATH_ELEMENTS = "/elements";
     private static final String TAG = "CDPSocketHandler";
     private final LightHttpServer mServer;
 
@@ -51,6 +60,7 @@ public class CDPHttpSocketLikeHandler implements SocketLikeHandler {
         registry.register(new ExactPathMatcher(PATH_PAGES), cdpHttpHandler);
         registry.register(new ExactPathMatcher(PATH_RUNTIME), cdpHttpHandler);
         registry.register(new ExactPathMatcher(PATH_SCREEN), cdpHttpHandler);
+        registry.register(new ExactPathMatcher(PATH_ELEMENTS), cdpHttpHandler);
         registry.register(
                 new RegexpPathMatcher(Pattern.compile("/sourcemap/.*")),
                 new SourcemapHttpSocketLikeHandler.SourcemapHttpHandler());
@@ -193,6 +203,33 @@ public class CDPHttpSocketLikeHandler implements SocketLikeHandler {
                         response.code = HttpStatus.HTTP_INTERNAL_SERVER_ERROR;
                         response.body = LightHttpBody.create("can't find rootview", "text/plain");
                     }
+                } else if (PATH_ELEMENTS.equals(path)) {
+                    final RootView rootView = V8Inspector.getInstance().getRootView();
+                    if (rootView != null) {
+                        // Post to main thread for View access safety
+                        final JSONObject[] resultHolder = new JSONObject[1];
+                        Runnable r = new Runnable() {
+                            @Override
+                            public void run() {
+                                try {
+                                    resultHolder[0] = collectElements(rootView);
+                                } catch (Exception e) {
+                                    try {
+                                        resultHolder[0] = new JSONObject();
+                                        resultHolder[0].put("status", "error");
+                                        resultHolder[0].put("message", e.getMessage());
+                                    } catch (Exception ignored) {}
+                                }
+                            }
+                        };
+                        HandlerUtil.postAndWait(rootView.getHandler(), r);
+                        setSuccessfulResponse(response,
+                                LightHttpBody.create(resultHolder[0].toString(), "application/json"));
+                    } else {
+                        response.code = HttpStatus.HTTP_INTERNAL_SERVER_ERROR;
+                        response.body = LightHttpBody.create(
+                                "{\"status\":\"error\",\"code\":1002,\"message\":\"快应用未运行\"}", "application/json");
+                    }
                 } else {
                     response.code = HttpStatus.HTTP_NOT_IMPLEMENTED;
                     response.reasonPhrase = "Not implemented";
@@ -207,6 +244,89 @@ public class CDPHttpSocketLikeHandler implements SocketLikeHandler {
 
             Log.d(TAG, "done handling path = " + path);
             return true;
+        }
+
+        /** Collect clickable elements from VDom tree (must run on main thread) */
+        private JSONObject collectElements(RootView rootView) throws Exception {
+            JSONObject result = new JSONObject();
+
+            if (!rootView.hasWindowFocus()) {
+                result.put("status", "success");
+                result.put("code", 0);
+                result.put("packageName", "system_dialog");
+                result.put("appId", rootView.getPackage());
+                result.put("elements", new JSONArray());
+                result.put("hasDialog", false);
+                result.put("message", "系统弹窗覆盖中");
+                return result;
+            }
+
+            PageManager pm = rootView.getPageManager();
+            if (pm == null) { result.put("status", "error"); result.put("message", "no PageManager"); return result; }
+
+            Page page = pm.getCurrPage();
+            if (page == null) { result.put("status", "error"); result.put("message", "no current page"); return result; }
+
+            VDocument doc = page.getCacheDoc();
+            if (doc == null) { result.put("status", "error"); result.put("message", "no VDocument"); return result; }
+
+            int screenW = Resources.getSystem().getDisplayMetrics().widthPixels;
+            int screenH = Resources.getSystem().getDisplayMetrics().heightPixels;
+
+            JSONArray elements = new JSONArray();
+            collectFromVElement(doc, elements, 0, screenW, screenH);
+
+            result.put("status", "success");
+            result.put("code", 0);
+            result.put("packageName", "org.hapjs.mockup");
+            result.put("appId", rootView.getPackage());
+            result.put("pagePath", page.getPath());
+            result.put("pageName", page.getName());
+            result.put("elements", elements);
+            result.put("hasDialog", false);
+            return result;
+        }
+
+        private int collectFromVElement(VElement element, JSONArray result, int index,
+                                        int screenW, int screenH) throws Exception {
+            Component comp = element.getComponent();
+            if (comp != null && comp.getHostView() != null) {
+                View view = comp.getHostView();
+                boolean clickable = view.isClickable() || hasClickEvent(comp);
+                if (view.getVisibility() == View.VISIBLE && clickable) {
+                    int[] loc = new int[2];
+                    view.getLocationOnScreen(loc);
+                    int w = view.getWidth();
+                    int h = view.getHeight();
+                    if (loc[0] + w > 0 && loc[0] < screenW && loc[1] + h > 0 && loc[1] < screenH) {
+                        JSONObject obj = new JSONObject();
+                        obj.put("id", String.valueOf(index));
+                        obj.put("tag", element.getTagName());
+                        obj.put("text", view.getContentDescription() != null ? view.getContentDescription().toString() : "");
+                        JSONObject bounds = new JSONObject();
+                        bounds.put("left", Math.max(0, loc[0]));
+                        bounds.put("top", Math.max(0, loc[1]));
+                        bounds.put("right", Math.min(screenW, loc[0] + w));
+                        bounds.put("bottom", Math.min(screenH, loc[1] + h));
+                        obj.put("bounds", bounds);
+                        obj.put("clickable", true);
+                        result.put(obj);
+                        index++;
+                    }
+                }
+            }
+            if (element instanceof VGroup) {
+                List<VElement> children = ((VGroup) element).getChildren();
+                for (VElement child : children) {
+                    index = collectFromVElement(child, result, index, screenW, screenH);
+                }
+            }
+            return index;
+        }
+
+        private boolean hasClickEvent(Component comp) {
+            Set<String> events = comp.getDomEvents();
+            return events != null && (events.contains("click") || events.contains("tap"));
         }
     }
 }
